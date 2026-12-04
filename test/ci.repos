@@ -1,0 +1,10 @@
+repositories:
+  hector_ros2_utils:
+    type: git
+    url: https://github.com/tu-darmstadt-ros-pkg/hector_ros2_utils.git
+    version: 22c396e92161f09ac1e5662e0f8cf9cf957cb72e
+  # This repository itself: it is checked out already, so the import must leave it alone and stop
+  hector_ros2_ci:
+    type: git
+    url: https://github.com/tu-darmstadt-ros-pkg/hector_ros2_ci.git
+    version: main

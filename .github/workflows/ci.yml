@@ -21,3 +21,11 @@ jobs:
       runner: ${{ matrix.runner }}
       ctest-args: -j$(nproc)
       clang-tidy: true
+
+  # Builds hector_ros2_utils from source instead of the released package
+  build-from-source:
+    uses: ./.github/workflows/build-and-test.yml
+    with:
+      rosdistro: '["jazzy", "lyrical"]'
+      repos: test/ci.repos
+      cmake-args: -DEXPECT_SOURCE_DEPENDENCIES=ON
