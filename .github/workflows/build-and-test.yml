@@ -63,9 +63,13 @@ jobs:
       CCACHE_COMPILERCHECK: content
       CCACHE_MAXSIZE: 500M
     steps:
+      # GITHUB_REPOSITORY is set for every trigger, unlike the event payload
+      - name: Name the repository
+        run: echo "REPO=${GITHUB_REPOSITORY#*/}" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
         with:
-          path: src/${{ github.event.repository.name }}
+          path: src/${{ env.REPO }}
 
       - name: Add Hector apt and rosdep sources
         run: |
@@ -145,6 +149,7 @@ jobs:
         working-directory: src
         run: |
           # Each file once, breadth first: the caller's pins win, and cycles end
+          set -f
           declare -A imported
           while true; do
             pending=()
@@ -158,7 +163,7 @@ jobs:
             command -v vcs > /dev/null || apt-get install -y --no-install-recommends python3-vcstool
             for file in "${pending[@]}"; do
               echo "::group::vcs import $file"
-              vcs import --skip-existing --input "$file" .
+              vcs import --skip-existing --recursive --input "$file" .
               echo "::endgroup::"
               imported[$file]=1
             done
@@ -166,7 +171,7 @@ jobs:
 
       - name: List the repository's packages
         run: |
-          packages="$(colcon list --names-only --base-paths "src/${{ github.event.repository.name }}" | xargs)"
+          packages="$(colcon list --names-only --base-paths "src/$REPO" | xargs)"
           if [ -z "$packages" ]; then echo "::error::No packages in the repository"; exit 1; fi
           echo "PACKAGES=$packages" >> "$GITHUB_ENV"
 
@@ -174,9 +179,12 @@ jobs:
         run: |
           # Provides /opt/hector/<distro>/setup.bash
           apt-get install -y "hector-${{ matrix.rosdistro }}-hector-workspace"
-          # shellcheck disable=SC2046,SC2086
-          rosdep install -y --ignore-src --rosdistro "${{ matrix.rosdistro }}" \
-            --from-paths $(colcon list --paths-only --packages-up-to $PACKAGES)
+          # Sets ROS_VERSION, without which colcon drops conditional dependencies
+          source /etc/hector_ci_env.bash
+          read -ra packages <<< "$PACKAGES"
+          listed="$(colcon list --paths-only --packages-up-to "${packages[@]}")"
+          mapfile -t paths <<< "$listed"
+          rosdep install -y --ignore-src --rosdistro "${{ matrix.rosdistro }}" --from-paths "${paths[@]}"
           apt-get install -y --no-install-recommends ccache
           if [ "${{ inputs.clang-tidy }}" = true ]; then apt-get install -y --no-install-recommends clang-tidy; fi
 
@@ -203,8 +211,8 @@ jobs:
         run: |
           source /etc/hector_ci_env.bash
           ccache --zero-stats
-          # shellcheck disable=SC2086
-          colcon build --packages-up-to $PACKAGES --event-handlers console_direct+ --cmake-args "-DCMAKE_BUILD_TYPE=${{ inputs.build-type }}" \
+          read -ra packages <<< "$PACKAGES"
+          colcon build --packages-up-to "${packages[@]}" --event-handlers console_direct+ --cmake-args "-DCMAKE_BUILD_TYPE=${{ inputs.build-type }}" \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             ${{ inputs.cmake-args }}
           ccache --show-stats
@@ -225,13 +233,13 @@ jobs:
           # Every package of the repository, without generated sources in build/
           for database in build/*/compile_commands.json; do
             run-clang-tidy -quiet -warnings-as-errors='*' -extra-arg="--gcc-install-dir=$GCC_DIR" \
-              -p "$(dirname "$database")" "^$PWD/src/${{ github.event.repository.name }}/"
+              -p "$(dirname "$database")" "^$PWD/src/$REPO/"
           done
 
       - name: Test
         run: |
           source /etc/hector_ci_env.bash
           source install/setup.bash
-          # shellcheck disable=SC2086
-          colcon test --packages-select $PACKAGES --event-handlers console_direct+ --ctest-args ${{ inputs.ctest-args }}
+          read -ra packages <<< "$PACKAGES"
+          colcon test --packages-select "${packages[@]}" --event-handlers console_direct+ --ctest-args ${{ inputs.ctest-args }}
           colcon test-result --verbose

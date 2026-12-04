@@ -77,13 +77,16 @@ repositories:
   hector_stability_metrics:
     type: git
     url: https://github.com/tu-darmstadt-ros-pkg/hector_stability_metrics.git
-    version: benchmark-dev
+    version: 9f12ab3be73888831e206d0905659350a5f2ce89
 ```
 
-- Each path in `repos` is looked up in your repository and in every imported one, level by level, so dependencies of dependencies come along. Each file is imported once, so cycles end. Other `.repos` files are ignored.
+Pin a tag or commit, so a rerun builds the same sources.
+
+- Each path in `repos` is looked up in your repository and in every imported git repository, level by level, so dependencies of dependencies come along. Each file is imported once, so cycles end. Other `.repos` files are ignored.
 - A repository that names the file differently can be followed by adding its path, e.g. `repos: ci.repos deps.repos`. An empty `repos` imports nothing.
 - The first pin of a path wins, so your file overrides the pins of your dependencies. Name each entry after its repository, so a cycle back to a repository finds it already there.
-- Only the packages your repository needs are built, and only your repository's packages are tested.
+- Only the packages your repository needs are built, and only your repository's packages are tested. Dependencies are built with their tests and your `cmake-args`, so rosdep needs their test dependencies too.
+- Git submodules are cloned.
 - The repositories must be public.
 
 Remove the file once the dependencies are released.
@@ -93,7 +96,7 @@ Remove the file once the dependencies are released.
 In a `ros:<rosdistro>-ros-base` container it
 
 1. adds the Hector apt repository and rosdep rules,
-2. imports the `repos` file, if any, installs `hector_workspace` and runs `rosdep install` for the repository's packages and their dependencies in the workspace,
+2. imports the `repos` files, if any, installs `hector_workspace` and runs `rosdep install` for the repository's packages and their dependencies in the workspace,
 3. runs `colcon build`, optionally `clang-tidy`, then `colcon test` and `colcon test-result` for the repository's packages.
 
 Builds go through [ccache](https://ccache.dev). Its cache is kept per distribution, architecture and configuration (`build-type` and `cmake-args`), so a second push to a pull request compiles only what changed. Pull requests start from the cache of their base branch.
