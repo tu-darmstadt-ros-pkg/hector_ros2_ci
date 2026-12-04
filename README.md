@@ -2,7 +2,7 @@
 
 Reusable GitHub Actions CI for Hector ROS 2 packages: lint, build and test against prebuilt dependencies from [deb.teamhector.de](http://deb.teamhector.de).
 
-No `dependencies.repos`, no `vcs import`: only your repository is built from source. Everything else is installed as binary packages via `rosdep`.
+Only your repository is built from source. Everything else is installed as binary packages via `rosdep`, unless you list unreleased dependencies in a `.repos` file (see [Dependencies from source](#dependencies-from-source)).
 
 ## Usage
 
@@ -44,6 +44,7 @@ Make sure all dependencies are declared in your `package.xml` files.
 | `cmake-args` |                  | Extra CMake arguments in shell syntax, quote values with spaces.          |
 | `ctest-args` |                  | Arguments for `ctest`, e.g. `-j$(nproc)` to run tests in parallel or `-L <label>` for a subset. |
 | `clang-tidy` | `false`          | Run `clang-tidy` on the repository's sources after the build. Any finding fails the job. |
+| `repos`      | `ci.repos`       | Paths of `.repos` files with dependencies to build from source, separated by spaces. |
 
 With a list, each distribution runs as its own job in parallel (a matrix); one failing distribution does not cancel the others.
 
@@ -67,13 +68,33 @@ Call the workflow twice for a second configuration, e.g. a subset of the tests u
 
 `clang-tidy` reads the `.clang-tidy` files of the repository, without one it runs its default checks. Tests running in parallel must not share a ROS domain, see `ament_add_ros_isolated_gtest` in `ament_cmake_ros`.
 
+### Dependencies from source
+
+A dependency that is not on the build server yet can be built from source. List it in a [vcstool](https://github.com/dirk-thomas/vcstool) file `ci.repos` in the root of your repository:
+
+```yaml
+repositories:
+  hector_stability_metrics:
+    type: git
+    url: https://github.com/tu-darmstadt-ros-pkg/hector_stability_metrics.git
+    version: benchmark-dev
+```
+
+- Each path in `repos` is looked up in your repository and in every imported one, level by level, so dependencies of dependencies come along. Each file is imported once, so cycles end. Other `.repos` files are ignored.
+- A repository that names the file differently can be followed by adding its path, e.g. `repos: ci.repos deps.repos`. An empty `repos` imports nothing.
+- The first pin of a path wins, so your file overrides the pins of your dependencies. Name each entry after its repository, so a cycle back to a repository finds it already there.
+- Only the packages your repository needs are built, and only your repository's packages are tested.
+- The repositories must be public.
+
+Remove the file once the dependencies are released.
+
 ## What `build-and-test` does
 
 In a `ros:<rosdistro>-ros-base` container it
 
 1. adds the Hector apt repository and rosdep rules,
-2. installs `hector_workspace` and runs `rosdep install` for all packages in the repository,
-3. runs `colcon build`, optionally `clang-tidy`, then `colcon test` and `colcon test-result`.
+2. imports the `repos` file, if any, installs `hector_workspace` and runs `rosdep install` for the repository's packages and their dependencies in the workspace,
+3. runs `colcon build`, optionally `clang-tidy`, then `colcon test` and `colcon test-result` for the repository's packages.
 
 Builds go through [ccache](https://ccache.dev). Its cache is kept per distribution, architecture and configuration (`build-type` and `cmake-args`), so a second push to a pull request compiles only what changed. Pull requests start from the cache of their base branch.
 
@@ -81,7 +102,7 @@ Hector packages are installed to `/opt/hector/<rosdistro>` and take precedence o
 
 ## Good to know
 
-- **Dependencies come from the latest released packages** on the build server, not from source. If you change two repositories at once (e.g. a `*_msgs` package and its user), the second one can only pass after the build server has published the first.
+- **Dependencies come from the latest released packages** on the build server, not from source, unless listed in `repos`. If you change two repositories at once (e.g. a `*_msgs` package and its user), the second one can only pass after the build server has published the first.
 - **`Cannot locate rosdep definition for [xyz]`** means `xyz` is neither in rosdistro nor on the Hector build server. Add the package to the build server, or fix the name in `package.xml`.
 - Both workflows need no secrets and only read access.
 
