@@ -174,7 +174,7 @@ jobs:
         run: |
           # Provides /opt/hector/<distro>/setup.bash
           apt-get install -y "hector-${{ matrix.rosdistro }}-hector-workspace"
-          # shellcheck disable=SC2086
+          # shellcheck disable=SC2046,SC2086
           rosdep install -y --ignore-src --rosdistro "${{ matrix.rosdistro }}" \
             --from-paths $(colcon list --paths-only --packages-up-to $PACKAGES)
           apt-get install -y --no-install-recommends ccache
